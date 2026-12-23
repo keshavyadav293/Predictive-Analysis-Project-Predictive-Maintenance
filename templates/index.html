@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroPulse — Predictive Maintenance Analytics Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=2" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+</head>
+<body data-initial-page="{{ initial_page or 'overview' }}" data-initial-unit="{{ initial_unit or '' }}">
+
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+<div class="app-shell">
+  <!-- Collapsible Sidebar -->
+  <aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
+    <div class="sidebar-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <i data-lucide="activity"></i>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">AeroPulse PM</span>
+          <span class="brand-sub">NASA C-MAPSS FD001</span>
+        </div>
+      </div>
+      <button class="icon-btn desktop-collapse-btn" id="sidebarCollapseBtn" title="Toggle sidebar" aria-label="Toggle sidebar">
+        <i data-lucide="panel-left-close"></i>
+      </button>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section-label">Fleet Monitoring</div>
+      <a class="nav-item" data-page="overview" href="/">
+        <i data-lucide="layout-dashboard"></i>
+        <span class="nav-label">Overview</span>
+      </a>
+      <a class="nav-item" data-page="engine" href="/engine">
+        <i data-lucide="cpu"></i>
+        <span class="nav-label">Engine Analysis</span>
+      </a>
+      <a class="nav-item" data-page="maintenance" href="/maintenance">
+        <i data-lucide="wrench"></i>
+        <span class="nav-label">Maintenance Center</span>
+      </a>
+
+      <div class="nav-section-label">Inference &amp; ML</div>
+      <a class="nav-item" data-page="upload" href="/upload">
+        <i data-lucide="upload-cloud"></i>
+        <span class="nav-label">Upload &amp; Predict</span>
+      </a>
+      <a class="nav-item" data-page="performance" href="/performance">
+        <i data-lucide="bar-chart-3"></i>
+        <span class="nav-label">Model Performance</span>
+      </a>
+
+      <div class="nav-section-label">Documentation</div>
+      <a class="nav-item" data-page="project" href="/project">
+        <i data-lucide="book-open"></i>
+        <span class="nav-label">Project Information</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="sidebar-footer-text">
+        <span class="sidebar-status-dot"></span>
+        <span id="sidebarModelLabel">Loading model...</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="main-wrapper">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-label="Open navigation menu">
+          <i data-lucide="menu"></i>
+        </button>
+        <div class="page-heading">
+          <h1 class="page-title" id="topbarTitle">Fleet Overview</h1>
+          <p class="page-subtitle" id="topbarSubtitle">Automated Remaining Useful Life (RUL) Monitoring Across NASA FD001 Fleet</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="quick-jump" title="Jump directly to an engine ID (1–100)">
+          <i data-lucide="search" style="width:14px;height:14px;color:var(--text-muted)"></i>
+          <input type="number" id="quickJumpInput" min="1" max="100" placeholder="Jump to Engine #" />
+        </div>
+        <div class="topbar-pill hide-mobile" id="thresholdPill" title="Configurable project demonstration thresholds (not certified industrial safety limits)">
+          <span>Thresholds:</span>
+          <strong class="mono" id="topbarThresholdText">&le;30 / &le;60 cyc</strong>
+        </div>
+        <button class="btn btn-sm btn-ghost" id="refreshCurrentBtn" title="Refresh active view">
+          <i data-lucide="refresh-cw" style="width:14px;height:14px"></i>
+          <span>Refresh</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Global Error Area -->
+      <div id="globalErrorBanner" class="notice-banner error" style="display:none" role="alert">
+        <i data-lucide="alert-octagon"></i>
+        <span id="globalErrorText"></span>
+      </div>
+
+      <!-- ===============================================================
+           PAGE 1: FLEET OVERVIEW
+           =============================================================== -->
+      <section class="page-section" id="page-overview">
+        <div class="notice-banner">
+          <i data-lucide="info"></i>
+          <div>
+            <strong>Automated Model Inference:</strong> Every prediction below is generated automatically from the NASA C-MAPSS FD001 test fleet sensor histories using the deployed time-aware machine learning pipeline. Maintenance categories use configurable project-defined demonstration thresholds (not certified aviation safety limits).
+          </div>
+        </div>
+
+        <!-- KPI Row -->
+        <div class="kpi-grid" id="overviewKpis">
+          <div class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Total Engines Monitored</span>
+              <div class="kpi-icon"><i data-lucide="layers" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value" id="kpiTotalEngines">—</div>
+            <div class="kpi-meta">NASA FD001 test fleet</div>
+          </div>
+
+          <div class="kpi-card clickable" data-filter-click="critical">
+            <div class="kpi-header">
+              <span class="kpi-label">Critical Engines</span>
+              <div class="kpi-icon critical"><i data-lucide="alert-triangle" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value critical" id="kpiCriticalEngines">—</div>
+            <div class="kpi-meta" id="kpiCriticalRule">RUL &le; 30 cycles</div>
+          </div>
+
+          <div class="kpi-card clickable" data-filter-click="warning">
+            <div class="kpi-header">
+              <span class="kpi-label">Warning Engines</span>
+              <div class="kpi-icon warning"><i data-lucide="alert-circle" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value warning" id="kpiWarningEngines">—</div>
+            <div class="kpi-meta" id="kpiWarningRule">30 &lt; RUL &le; 60 cycles</div>
+          </div>
+
+          <div class="kpi-card clickable" data-filter-click="normal">
+            <div class="kpi-header">
+              <span class="kpi-label">Normal Monitoring</span>
+              <div class="kpi-icon normal"><i data-lucide="check-circle-2" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value normal" id="kpiNormalEngines">—</div>
+            <div class="kpi-meta" id="kpiNormalRule">RUL &gt; 60 cycles</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Average Predicted RUL</span>
+              <div class="kpi-icon"><i data-lucide="gauge" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value accent" id="kpiAvgRul">—</div>
+            <div class="kpi-meta">Operating cycles (fleet mean)</div>
+          </div>
+
+          <div class="kpi-card clickable" id="kpiEarliestCard">
+            <div class="kpi-header">
+              <span class="kpi-label">Earliest Maintenance</span>
+              <div class="kpi-icon critical"><i data-lucide="clock" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value" id="kpiEarliestEngine">—</div>
+            <div class="kpi-meta" id="kpiEarliestMeta">Click to inspect</div>
+          </div>
+        </div>
+
+        <!-- Visualizations Row 1 -->
+        <div class="grid-asymmetric">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Predicted RUL Comparison Across All Fleet Engines</h2>
+                <p class="card-subtitle">Latest operating cycle prediction per engine (Units 1–100), color-coded by maintenance tier</p>
+              </div>
+              <span class="badge badge-info">100 Engines</span>
+            </div>
+            <div class="card-body">
+              <div class="chart-container">
+                <canvas id="chartFleetComparison"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Fleet Maintenance Status Distribution</h2>
+                <p class="card-subtitle">Engine breakdown by demonstration thresholds</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container">
+                <canvas id="chartStatusDistribution"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Visualizations Row 2 -->
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Lowest Remaining Useful Life</h2>
+                <p class="card-subtitle">12 engines closest to predicted failure</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container">
+                <canvas id="chartLowestRul"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Predicted RUL Distribution</h2>
+                <p class="card-subtitle">Fleet histogram in 20-cycle intervals</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container">
+                <canvas id="chartRulHistogram"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Maintenance Priority Ranking</h2>
+                <p class="card-subtitle">Top 15 engines ordered by urgency</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="priority-list" id="overviewPriorityList">
+                <div class="loading-state"><div class="spinner"></div>Loading priority queue...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Fleet Table -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">Fleet Health &amp; Prediction Registry</h2>
+              <p class="card-subtitle">Search, filter by maintenance category, sort columns, or inspect full engine degradation history</p>
+            </div>
+            <span class="mono" style="font-size:12px;color:var(--text-secondary)" id="fleetTableCount">—</span>
+          </div>
+          <div class="card-body">
+            <div class="table-toolbar">
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                <input type="text" class="input" id="fleetSearchInput" placeholder="Search engine ID (e.g., 31)..." style="width:220px" />
+                <div class="filter-pills" id="fleetStatusPills">
+                  <button class="filter-pill active" data-status="all">All</button>
+                  <button class="filter-pill" data-status="critical">Critical</button>
+                  <button class="filter-pill" data-status="warning">Warning</button>
+                  <button class="filter-pill" data-status="normal">Normal</button>
+                </div>
+              </div>
+              <div style="font-size:12px;color:var(--text-muted)">Click column headers to sort</div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table" id="fleetTable">
+                <thead>
+                  <tr>
+                    <th class="sortable" data-sort="unit">Engine ID</th>
+                    <th class="sortable" data-sort="latest_cycle">Latest Cycle</th>
+                    <th class="sortable" data-sort="predicted_rul">Predicted RUL (cycles)</th>
+                    <th class="sortable" data-sort="estimated_failure_cycle">Est. Failure Cycle</th>
+                    <th class="sortable" data-sort="priority_rank">Maintenance Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="fleetTableBody">
+                  <tr><td colspan="6" class="loading-state"><div class="spinner"></div>Loading fleet predictions...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           PAGE 2: ENGINE ANALYSIS (WITH HISTORICAL SIMULATION)
+           =============================================================== -->
+      <section class="page-section" id="page-engine">
+        <!-- Engine Selector & Sensor Switcher Bar -->
+        <div class="engine-controls-bar">
+          <div class="control-group" style="min-width:190px">
+            <label for="engineSearchFilter">Filter Engine List</label>
+            <input type="text" id="engineSearchFilter" class="input" placeholder="Search ID or status..." />
+          </div>
+
+          <div class="control-group" style="min-width:240px;flex:1">
+            <label for="engineSelect">Select Engine (NASA FD001)</label>
+            <select id="engineSelect" class="select"></select>
+          </div>
+
+          <div class="control-group" style="min-width:160px">
+            <label for="cycleSelect">Recorded Operating Cycle</label>
+            <select id="cycleSelect" class="select mono"></select>
+          </div>
+
+          <div class="control-group" style="min-width:250px">
+            <label for="sensorSelect">Inspect Sensor Channel</label>
+            <select id="sensorSelect" class="select"></select>
+          </div>
+        </div>
+
+        <!-- Historical Simulation Banner & Playback Controls -->
+        <div class="sim-panel">
+          <div class="sim-top">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="badge badge-info">Historical Simulation Mode</span>
+                <span style="font-size:12.5px;color:var(--text-secondary)">Replays recorded NASA FD001 cycles sequentially using strictly causal features (not real-time telemetry).</span>
+              </div>
+            </div>
+            <div class="sim-controls">
+              <button class="btn btn-sm btn-primary" id="simPlayBtn">
+                <i data-lucide="play" style="width:13px;height:13px"></i>
+                <span>Play Simulation</span>
+              </button>
+              <button class="btn btn-sm" id="simStepBackBtn" title="Previous cycle">
+                <i data-lucide="skip-back" style="width:13px;height:13px"></i>
+              </button>
+              <button class="btn btn-sm" id="simStepFwdBtn" title="Next cycle">
+                <i data-lucide="skip-forward" style="width:13px;height:13px"></i>
+              </button>
+              <button class="btn btn-sm btn-ghost" id="simLatestBtn" title="Jump to latest recorded cycle">Latest Cycle</button>
+              <select id="simSpeedSelect" class="select" style="padding:5px 8px;font-size:12px" title="Simulation playback speed">
+                <option value="250">1x Speed</option>
+                <option value="120" selected>2x Speed</option>
+                <option value="45">5x Speed</option>
+              </select>
+            </div>
+          </div>
+          <div class="sim-slider-row">
+            <span class="mono" style="font-size:12px;color:var(--text-muted)">Cycle 1</span>
+            <input type="range" id="simCycleSlider" min="1" max="100" value="100" aria-label="Simulation operating cycle" />
+            <span class="mono" style="font-size:12px;color:var(--accent-cyan)" id="simCycleLabel">Cycle — / —</span>
+          </div>
+        </div>
+
+        <!-- Engine Condition KPIs -->
+        <div class="kpi-grid cols-5">
+          <div class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Engine ID</span>
+              <div class="kpi-icon"><i data-lucide="cpu" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value" id="engKpiUnit">—</div>
+            <div class="kpi-meta">NASA C-MAPSS FD001</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Current Operating Cycle</span>
+              <div class="kpi-icon"><i data-lucide="repeat" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value" id="engKpiCycle">—</div>
+            <div class="kpi-meta" id="engKpiMaxCycle">Max recorded: —</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Predicted Remaining Life</span>
+              <div class="kpi-icon"><i data-lucide="timer" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value accent" id="engKpiRul">—</div>
+            <div class="kpi-meta">Operating cycles remaining</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Estimated Failure Cycle</span>
+              <div class="kpi-icon"><i data-lucide="flag" style="width:16px;height:16px"></i></div>
+            </div>
+            <div class="kpi-value" id="engKpiFailCycle">—</div>
+            <div class="kpi-meta">Current cycle + Predicted RUL</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Maintenance Urgency</span>
+              <div class="kpi-icon" id="engKpiStatusIcon"><i data-lucide="shield-alert" style="width:16px;height:16px"></i></div>
+            </div>
+            <div id="engKpiStatusBadge" style="margin-top:4px">—</div>
+            <div class="kpi-meta" id="engKpiUrgencyText">—</div>
+          </div>
+        </div>
+
+        <!-- Suggested Maintenance Action -->
+        <div class="action-callout" id="engActionCallout">
+          <div>
+            <div style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);font-weight:600">Suggested Maintenance Action (Threshold-Based Recommendation)</div>
+            <div style="font-size:14px;color:var(--text-primary);margin-top:4px" id="engActionText">Select an engine to inspect maintenance guidance.</div>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);max-width:340px" id="engThresholdNote"></div>
+        </div>
+
+        <!-- Engine Charts Row 1 -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Predicted RUL vs Operating Cycles</h2>
+                <p class="card-subtitle">Actual model RUL trajectory across recorded cycles with demonstration threshold bands</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container tall">
+                <canvas id="chartEngineRul"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title" id="sensorChartTitle">Historical Sensor Readings &amp; Rolling Averages</h2>
+                <p class="card-subtitle" id="sensorChartSubtitle">Raw measurements overlaid with 5-cycle and 15-cycle causal rolling means</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container tall">
+                <canvas id="chartEngineSensor"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Engine Charts Row 2 -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title" id="trendChartTitle">Recent Sensor Degradation Trend</h2>
+                <p class="card-subtitle">Short-vs-medium rolling drift (5-cycle minus 15-cycle mean) &amp; cumulative baseline shift</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container">
+                <canvas id="chartEngineTrend"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Recorded Sensor Snapshot at Active Cycle</h2>
+                <p class="card-subtitle">Automatically retrieved operational settings &amp; key sensor readings (no manual entry required)</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="meta-kv-list" id="engSnapshotGrid"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           PAGE 3: MAINTENANCE CENTER
+           =============================================================== -->
+      <section class="page-section" id="page-maintenance">
+        <!-- Configurable Threshold Controls -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">Configurable Maintenance Thresholds</h2>
+              <p class="card-subtitle">Project-defined demonstration thresholds — clearly separated from ML model predictions</p>
+            </div>
+            <span class="badge badge-warning">Demonstration Thresholds (Non-Certified)</span>
+          </div>
+          <div class="card-body">
+            <div style="display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:12px">
+              <div class="control-group">
+                <label for="inputCriticalThreshold">Critical Alert Threshold (&le; Cycles)</label>
+                <input type="number" id="inputCriticalThreshold" class="input mono" min="1" max="200" value="30" style="width:160px" />
+              </div>
+              <div class="control-group">
+                <label for="inputWarningThreshold">Warning Alert Threshold (&le; Cycles)</label>
+                <input type="number" id="inputWarningThreshold" class="input mono" min="2" max="300" value="60" style="width:160px" />
+              </div>
+              <button class="btn btn-primary" id="applyThresholdsBtn">Apply Thresholds</button>
+              <button class="btn btn-ghost" id="resetThresholdsBtn">Reset Defaults (30 / 60)</button>
+            </div>
+            <div id="thresholdValidationError" class="notice-banner error" style="display:none;margin-bottom:10px"></div>
+            <div style="font-size:12.5px;color:var(--text-secondary)" id="maintenanceMethodologyNote">
+              Predicted RUL values are generated directly by the trained machine learning model. Maintenance categories and suggested inspection actions apply the configurable demonstration thresholds above and are not certified industrial safety limits.
+            </div>
+          </div>
+        </div>
+
+        <!-- Alerts Split Grid -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Critical Engine Alerts</h2>
+                <p class="card-subtitle">Immediate inspection &amp; overhaul priority</p>
+              </div>
+              <span class="badge badge-critical" id="maintCriticalBadge">0 Critical</span>
+            </div>
+            <div class="card-body">
+              <div class="alert-list" id="criticalAlertsList">
+                <div class="loading-state"><div class="spinner"></div>Loading alerts...</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Warning Engine Alerts</h2>
+                <p class="card-subtitle">Schedule preventive maintenance at next shop visit</p>
+              </div>
+              <span class="badge badge-warning" id="maintWarningBadge">0 Warning</span>
+            </div>
+            <div class="card-body">
+              <div class="alert-list" id="warningAlertsList">
+                <div class="loading-state"><div class="spinner"></div>Loading alerts...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Full Priority Queue -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">Fleet Maintenance Priority Queue</h2>
+              <p class="card-subtitle">All monitored engines sorted from lowest to highest predicted remaining useful life</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Priority</th>
+                    <th>Engine ID</th>
+                    <th>Latest Cycle</th>
+                    <th>Model Predicted RUL</th>
+                    <th>Est. Failure Cycle</th>
+                    <th>Threshold Status</th>
+                    <th>Recommended Inspection Action</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="maintenanceQueueBody">
+                  <tr><td colspan="8" class="loading-state"><div class="spinner"></div>Loading queue...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           PAGE 4: UPLOAD & PREDICT
+           =============================================================== -->
+      <section class="page-section" id="page-upload">
+        <div class="grid-asymmetric">
+          <!-- Upload Card -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Batch Sensor Data Upload &amp; RUL Prediction</h2>
+                <p class="card-subtitle">Upload CSV or TXT engine sensor histories for automated preprocessing and multi-engine RUL estimation</p>
+              </div>
+              <a class="btn btn-sm btn-ghost" href="/api/upload/sample" download>
+                <i data-lucide="download" style="width:14px;height:14px"></i>
+                <span>Download Sample CSV</span>
+              </a>
+            </div>
+            <div class="card-body">
+              <div class="dropzone" id="uploadDropzone" tabindex="0" role="button" aria-label="Upload sensor CSV or TXT file">
+                <div class="dropzone-icon">
+                  <i data-lucide="upload-cloud" style="width:24px;height:24px"></i>
+                </div>
+                <div style="font-size:15px;font-weight:600;margin-bottom:4px">Drag &amp; drop a sensor data file here, or click to browse</div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">Supports <strong>.csv</strong> and <strong>.txt</strong> files up to 16 MB &bull; Multi-engine files supported</div>
+                <input type="file" id="uploadFileInput" accept=".csv,.txt" style="display:none" />
+              </div>
+
+              <div id="uploadLoadingState" class="loading-state" style="display:none">
+                <div class="spinner"></div>
+                Validating schema, computing causal temporal features, and running model inference...
+              </div>
+
+              <div id="uploadErrorBox" class="notice-banner error" style="display:none;margin-top:16px">
+                <i data-lucide="x-circle"></i>
+                <div id="uploadErrorText"></div>
+              </div>
+
+              <div id="uploadValidationBox" style="display:none;margin-top:16px"></div>
+            </div>
+          </div>
+
+          <!-- Schema Instructions -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Supported Dataset Formats</h2>
+                <p class="card-subtitle">Automated validation &amp; feature alignment</p>
+              </div>
+            </div>
+            <div class="card-body prose-block">
+              <p><strong>Option 1 — Headered CSV or TXT:</strong> Include a header row with <code>unit</code> (optional; defaults to 1), <code>cycle</code>, operational settings (<code>setting_1..3</code>), and the 15 active sensors.</p>
+              <p><strong>Option 2 — Headerless NASA C-MAPSS TXT:</strong> Standard whitespace-separated 26-column NASA FD001 format (no header row required).</p>
+              <div class="schema-code">Required columns (19 base features + unit):
+unit, cycle, setting_1, setting_2, setting_3,
+sensor_2, sensor_3, sensor_4, sensor_6, sensor_7,
+sensor_8, sensor_9, sensor_11, sensor_12, sensor_13,
+sensor_14, sensor_15, sensor_17, sensor_20, sensor_21</div>
+              <p style="margin-top:10px;font-size:12px;color:var(--text-muted)">Predictions are generated for the latest recorded operating cycle of each engine after computing causal rolling means, standard deviations, differences, and degradation trends.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Upload Results Area -->
+        <div id="uploadResultsSection" style="display:none">
+          <div class="kpi-grid cols-5" id="uploadSummaryKpis"></div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Uploaded Dataset Prediction Results</h2>
+                <p class="card-subtitle">Latest operating cycle RUL prediction per engine, sorted by maintenance urgency</p>
+              </div>
+              <button class="btn btn-sm btn-primary" id="downloadUploadCsvBtn">
+                <i data-lucide="file-spreadsheet" style="width:14px;height:14px"></i>
+                <span>Download Results CSV</span>
+              </button>
+            </div>
+            <div class="card-body">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Engine ID</th>
+                      <th>Observations</th>
+                      <th>Latest Cycle</th>
+                      <th>Predicted RUL (cycles)</th>
+                      <th>Est. Failure Cycle</th>
+                      <th>Maintenance Status</th>
+                      <th>Suggested Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="uploadResultsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           PAGE 5: MODEL PERFORMANCE
+           =============================================================== -->
+      <section class="page-section" id="page-performance">
+        <div class="notice-banner">
+          <i data-lucide="check-shield"></i>
+          <div>
+            <strong>Authoritative Evaluation Alignment:</strong> Every metric, scatter plot point, residual bar, and feature importance score below corresponds directly to the exact trained model artifact (<code>artifacts/model.pkl</code>) serving live predictions in this dashboard. Validation metrics (20 held-out training engines) are strictly separated from independent official NASA test metrics (100 test engines).
+          </div>
+        </div>
+
+        <!-- Selected Final Model & Dataset Metadata -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Deployed Final Model Specification</h2>
+                <p class="card-subtitle">Selected via 5-fold engine-grouped CV on training split only</p>
+              </div>
+              <span class="badge badge-info" id="perfFeatureBadge">—</span>
+            </div>
+            <div class="card-body">
+              <div class="meta-kv-list" id="perfModelSpecs"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Dataset &amp; Split Governance</h2>
+                <p class="card-subtitle">Engine-level splitting prevents cross-cycle leakage</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="meta-kv-list" id="perfDatasetStats"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Strictly Separated Validation vs Official Test Metrics -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Validation Set Metrics (Model Selection)</h2>
+                <p class="card-subtitle" id="perfValSubtitle">20 held-out engines from train_FD001.txt</p>
+              </div>
+              <span class="badge badge-info">Validation Split</span>
+            </div>
+            <div class="card-body">
+              <div class="kpi-grid cols-4" style="margin-bottom:0" id="perfValKpis"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Official NASA Test Metrics (Independent Evaluation)</h2>
+                <p class="card-subtitle" id="perfTestSubtitle">100 unseen engines (test_FD001.txt vs RUL_FD001.txt)</p>
+              </div>
+              <span class="badge badge-normal">Official NASA Test</span>
+            </div>
+            <div class="card-body">
+              <div class="kpi-grid cols-4" style="margin-bottom:0" id="perfTestKpis"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Critical Maintenance Detection Performance -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">Critical Maintenance Detection Performance (RUL &le; 30 Cycles)</h2>
+              <p class="card-subtitle">Evaluates how accurately the deployed model flags engines requiring immediate critical intervention</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="grid-2" style="margin-bottom:0">
+              <div>
+                <h3 style="margin:0 0 10px;font-size:13px;color:var(--accent-cyan)">Official NASA Test Set (100 Engines at Latest Cycle)</h3>
+                <div class="meta-kv-list" id="perfCritTestMetrics"></div>
+                <div class="cm-grid" id="perfCritTestCM"></div>
+              </div>
+              <div>
+                <h3 style="margin:0 0 10px;font-size:13px;color:var(--text-secondary)">Validation Split (All Recorded Observations)</h3>
+                <div class="meta-kv-list" id="perfCritValMetrics"></div>
+                <div class="cm-grid" id="perfCritValCM"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Model Comparison Chart & Table -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Baseline vs Time-Aware Model Comparison</h2>
+                <p class="card-subtitle">5-Fold GroupKFold CV MAE vs Held-Out Validation MAE (lower is better)</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container tall">
+                <canvas id="chartModelComparison"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Top Feature Importance (Deployed Model)</h2>
+                <p class="card-subtitle" id="perfImportanceSubtitle">Most influential temporal &amp; sensor predictors</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container tall">
+                <canvas id="chartFeatureImportance"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Comparison Table -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">Complete Model Comparison Table</h2>
+              <p class="card-subtitle">Comparing static baseline features (19) against causal time-aware features (117)</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Candidate Model</th>
+                    <th>Feature Set</th>
+                    <th>Features</th>
+                    <th>5-Fold CV MAE</th>
+                    <th>5-Fold CV RMSE</th>
+                    <th>Validation MAE</th>
+                    <th>Validation RMSE</th>
+                    <th>Validation R&sup2;</th>
+                  </tr>
+                </thead>
+                <tbody id="perfComparisonBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Actual vs Predicted Scatter & Residual Distribution -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Actual vs Predicted RUL (Official Test Set)</h2>
+                <p class="card-subtitle">100 unseen test engines plotted against the ideal y = x line</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container tall">
+                <canvas id="chartActualVsPred"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Prediction Residual Distribution (Official Test Set)</h2>
+                <p class="card-subtitle">Residual = Predicted RUL &minus; Actual RUL (negative = conservative/early, positive = late)</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-container tall">
+                <canvas id="chartResiduals"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           PAGE 6: PROJECT INFORMATION
+           =============================================================== -->
+      <section class="page-section" id="page-project">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Problem Statement &amp; Objective</h2>
+                <p class="card-subtitle">Predictive Analytics University Semester Project</p>
+              </div>
+            </div>
+            <div class="card-body prose-block">
+              <div class="notice-banner" style="margin-bottom:14px">
+                <i data-lucide="quote"></i>
+                <div><strong>Original Problem Statement:</strong> "Predict when an industrial machine is likely to fail, based on sensor readings over time."</div>
+              </div>
+              <p><strong>Project Objective:</strong> Build an automated, end-to-end predictive maintenance and fleet health monitoring system that ingests multivariate time-series sensor observations, estimates each engine's <strong>Remaining Useful Life (RUL)</strong> in operating cycles, and prioritizes preventive maintenance interventions before unexpected failures occur.</p>
+              <p><strong>What is Remaining Useful Life (RUL)?</strong> RUL measures the expected number of operating cycles a machine can continue functioning before reaching end-of-life failure. Estimating RUL accurately lets maintenance teams shift from costly reactive repairs or rigid fixed-interval schedules to data-driven condition-based maintenance.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">NASA C-MAPSS FD001 Dataset</h2>
+                <p class="card-subtitle">Commercial Modular Aero-Propulsion System Simulation</p>
+              </div>
+            </div>
+            <div class="card-body prose-block">
+              <ul>
+                <li><strong>Source:</strong> NASA Ames Prognostics Center of Excellence (Saxena &amp; Goebel, 2008).</li>
+                <li><strong>Subset FD001:</strong> Turbofan engine run-to-failure simulations under sea-level operating conditions with High-Pressure Compressor (HPC) degradation.</li>
+                <li><strong>Training set (<code>train_FD001.txt</code>):</strong> 100 complete engine run-to-failure trajectories (20,631 cycles &times; 26 columns).</li>
+                <li><strong>Test set (<code>test_FD001.txt</code>):</strong> 100 unseen engine trajectories truncated prior to failure (13,096 cycles).</li>
+                <li><strong>Evaluation labels (<code>RUL_FD001.txt</code>):</strong> True remaining cycles at the last recorded cycle of each test engine — reserved strictly for independent evaluation, never used as model inputs.</li>
+                <li><strong>Constant sensors excluded:</strong> <code>sensor_1</code>, <code>sensor_5</code>, <code>sensor_10</code>, <code>sensor_16</code>, <code>sensor_18</code>, <code>sensor_19</code> show near-zero variance in FD001.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">Machine Learning Methodology</h2>
+                <p class="card-subtitle">Leakage-free temporal feature engineering &amp; validation</p>
+              </div>
+            </div>
+            <div class="card-body prose-block">
+              <ul>
+                <li><strong>Engine-Level Data Splitting:</strong> 80 training engines / 20 validation engines with zero engine overlap, paired with 5-fold <code>GroupKFold</code> cross-validation grouped by engine unit to eliminate temporal leakage.</li>
+                <li><strong>Causal Time-Aware Feature Engineering:</strong> Computed independently per engine using only observations at or before cycle <em>t</em>: 5-cycle &amp; 15-cycle rolling sensor means, rolling standard deviations, consecutive cycle differences, short-vs-medium degradation trends, and expanding baseline drift.</li>
+                <li><strong>Model Selection &amp; Tuning:</strong> Benchmarked static baseline features against time-aware features across Linear/Ridge, Random Forest, Gradient Boosting, and HistGradientBoosting, then tuned hyperparameters via <code>GridSearchCV</code> strictly on training data.</li>
+                <li><strong>Preprocessing Consistency:</strong> Median imputation and standardization are bundled inside a single Scikit-learn <code>Pipeline</code> (<code>artifacts/model.pkl</code>) used identically during training, evaluation, and dashboard inference.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2 class="card-title">System Architecture &amp; Technologies</h2>
+                <p class="card-subtitle">Modular Python ML pipeline + Flask REST API + Interactive SPA Dashboard</p>
+              </div>
+            </div>
+            <div class="card-body prose-block">
+              <ul>
+                <li><code>src/components/</code> — Data ingestion, RUL creation, causal time-aware feature engineering, Scikit-learn preprocessing, and authoritative model trainer/evaluator.</li>
+                <li><code>src/pipeline/</code> — End-to-end <code>train_pipeline.py</code> and in-memory cached <code>predict_pipeline.py</code>.</li>
+                <li><code>src/services/fleet_service.py</code> — Fleet inference cache, historical engine simulation slices, CSV/TXT upload validation, and performance reporting.</li>
+                <li><code>app.py</code> — Flask backend serving 6 dashboard routes and JSON REST endpoints with structured logging and custom exception handling.</li>
+              </ul>
+              <div class="tech-tags" style="margin-top:12px">
+                <span class="tech-tag">Python 3</span>
+                <span class="tech-tag">Pandas &amp; NumPy</span>
+                <span class="tech-tag">Scikit-learn</span>
+                <span class="tech-tag">Joblib</span>
+                <span class="tech-tag">Flask</span>
+                <span class="tech-tag">HTML5 &amp; CSS3</span>
+                <span class="tech-tag">JavaScript (ES6)</span>
+                <span class="tech-tag">Chart.js 4</span>
+                <span class="tech-tag">Lucide Icons</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">Known Limitations &amp; Responsible Engineering Notes</h2>
+              <p class="card-subtitle">Important technical boundaries for academic evaluation and viva discussion</p>
+            </div>
+          </div>
+          <div class="card-body prose-block">
+            <ul>
+              <li><strong>Single Operating Regime &amp; Fault Mode (FD001):</strong> The model is trained on NASA C-MAPSS FD001 (sea-level condition, HPC degradation). Generalizing to multi-condition subsets (FD002/FD004) or multi-fault subsets (FD003/FD004) requires regime-normalized features and multi-subset training.</li>
+              <li><strong>Cycle-Based Units Only:</strong> Predictions are expressed strictly in operating cycles. Operating cycles are not converted into wall-clock hours or calendar days because cycle duration varies across flight/industrial duty profiles.</li>
+              <li><strong>Demonstration Maintenance Thresholds:</strong> The Critical (&le;30 cycles), Warning (31–60 cycles), and Normal (&gt;60 cycles) thresholds are configurable project-defined guidelines and not certified aviation or industrial safety limits.</li>
+              <li><strong>Historical Simulation vs Live Telemetry:</strong> Engine cycle playback replays recorded NASA FD001 sensor histories rather than streaming from physical industrial IoT hardware.</li>
+              <li><strong>Early-Life Uncertainty:</strong> During early operating cycles before physical degradation signals emerge above sensor noise, RUL variance is naturally higher than in the late-life degradation phase.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=2"></script>
+</body>
+</html>

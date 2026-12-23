@@ -1,0 +1,2 @@
+selected_model,model_family,feature_set,num_features,best_parameters,tuned_cv_MAE,validation_MAE,validation_RMSE,validation_R2,official_test_MAE,official_test_RMSE,official_test_R2
+"HistGradientBoosting (Tuned, Time-Aware)",HistGradientBoosting,time_aware,117,"{'model__l2_regularization': 0.0, 'model__learning_rate': 0.08, 'model__max_iter': 200, 'model__max_leaf_nodes': 31, 'model__min_samples_leaf': 20}",20.9535,21.4475,33.43,0.7835,13.9473,20.9152,0.7467

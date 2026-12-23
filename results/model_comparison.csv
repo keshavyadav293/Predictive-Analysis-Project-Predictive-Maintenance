@@ -1,0 +1,9 @@
+model,model_family,feature_set,num_features,cv_MAE,cv_RMSE,cv_R2,validation_MAE,validation_RMSE,validation_R2
+HistGradientBoosting (Time-Aware),HistGradientBoosting,time_aware,117,21.2957,33.8968,0.7502,21.367,33.2175,0.7863
+RandomForest (Time-Aware),RandomForest,time_aware,117,22.2741,33.319,0.7596,23.2696,33.9671,0.7765
+GradientBoosting (Time-Aware),GradientBoosting,time_aware,117,22.6376,33.1234,0.7623,23.7381,34.4241,0.7704
+GradientBoosting (Baseline),GradientBoosting,baseline,19,25.7211,36.4694,0.7123,27.8745,39.1332,0.7033
+RandomForest (Baseline),RandomForest,baseline,19,25.7758,36.9468,0.7047,27.7015,39.248,0.7016
+HistGradientBoosting (Baseline),HistGradientBoosting,baseline,19,26.0021,37.1011,0.7021,27.9518,39.2952,0.7009
+LinearRegression (Baseline),LinearRegression,baseline,19,30.6593,40.1749,0.651,31.7578,42.191,0.6552
+Ridge Regression (Time-Aware),Ridge,time_aware,117,30.9823,41.0738,0.6347,30.9005,42.6892,0.647

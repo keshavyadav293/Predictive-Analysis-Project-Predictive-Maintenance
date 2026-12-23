@@ -1,0 +1,3 @@
+[2026-09-02 13:25:07,073] line 23 root - INFO - Predictive Maintenance logging system initialized
+[2026-09-02 13:25:07,073] line 10 root - INFO - Starting data ingestion
+[2026-09-02 13:25:07,075] line 21 root - ERROR - Error occurred during data ingestion
